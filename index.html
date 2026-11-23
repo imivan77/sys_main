@@ -57,6 +57,13 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 #main{flex:1;display:flex;flex-direction:column;min-width:0;height:100%}
 #topbar{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border)}
 #menuBtn{display:none}
+.tools-wrap{position:relative}
+#toolsBtn{border:none;background:transparent;font-size:18px;padding:4px 8px;border-radius:6px}
+#toolsBtn:hover{background:var(--hover)}
+.tools-menu{position:absolute;top:calc(100% + 6px);right:0;background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);min-width:240px;z-index:30;padding:4px}
+.tools-menu.hidden{display:none}
+.tools-menu button{display:block;width:100%;text-align:left;border:none;background:transparent;padding:8px 12px;border-radius:6px}
+.tools-menu button:hover{background:var(--hover)}
 #breadcrumb{flex:1;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #breadcrumb .current{color:var(--fg);font-weight:600}
 .top-actions{display:flex;gap:6px}
@@ -119,6 +126,19 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .table-render{max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin-bottom:12px}
 .modal-actions{display:flex;gap:8px;justify-content:flex-end}
 
+/* File manager */
+.files-modal{width:640px;max-width:94vw}
+.files-list{max-height:52vh;overflow-y:auto;margin-bottom:12px;border:1px solid var(--border);border-radius:8px}
+.file-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border)}
+.file-row:last-child{border-bottom:none}
+.file-thumb{width:44px;height:44px;border-radius:6px;background:var(--code-bg);background-size:cover;background-position:center;flex:0 0 44px;display:flex;align-items:center;justify-content:center;font-size:20px;border:1px solid var(--border)}
+.file-info{flex:1;min-width:0}
+.file-name{width:100%;font-size:13px}
+.file-meta{font-size:11px;color:var(--muted);margin-top:2px}
+.file-actions{display:flex;gap:6px}
+.file-actions button{font-size:12px;padding:4px 8px}
+.file-delete{color:var(--danger);border-color:var(--danger)}
+
 @media(max-width:800px){
   #sidebar{position:fixed;left:0;top:0;bottom:0;z-index:40;transform:translateX(-100%);transition:transform .2s}
   #sidebar.open{transform:translateX(0)}
@@ -135,6 +155,10 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
     <div class="sidebar-head">
       <h1 id="wikiTitle" title="Click to rename">SysWiki</h1>
       <button id="themeBtn" title="Toggle theme">🌙</button>
+      <div class="tools-wrap">
+        <button id="toolsBtn" title="Tools">⚙️</button>
+        <div id="toolsMenu" class="tools-menu hidden"></div>
+      </div>
     </div>
     <div class="search-box"><input id="searchInput" placeholder="Search pages…  (Ctrl+K)"></div>
     <div id="searchResults" class="hidden"></div>
@@ -421,6 +445,107 @@ async function fixFileRefs(container){
   }
 }
 
+/* ============================= tools menu ============================= */
+function toolsMenuItems(){
+  return [
+    {label:"🖼️ Manage images & attachments",tool:"manageFiles"},
+    {label:"⬇️ Export entire wiki (JSON backup)",tool:"exportWiki"},
+    {label:"⬆️ Import wiki JSON — merge",tool:"importJsonMerge"},
+    {label:"⬆️ Import wiki JSON — replace",tool:"importJsonReplace"}
+  ];
+}
+function toggleToolsMenu(){
+  if(el.toolsMenu.classList.contains("hidden")){
+    var html="";
+    var items=toolsMenuItems();
+    for(var i=0;i<items.length;i++) html+='<button data-tool="'+items[i].tool+'">'+items[i].label+'</button>';
+    el.toolsMenu.innerHTML=html;
+    el.toolsMenu.classList.remove("hidden");
+  }else{
+    el.toolsMenu.classList.add("hidden");
+  }
+}
+function hideToolsMenu(){ el.toolsMenu.classList.add("hidden"); }
+
+/* ============================= file manager ============================= */
+function fmtSize(b){
+  if(!b) return "0 B";
+  if(b<1024) return b+" B";
+  if(b<1048576) return (b/1024).toFixed(1)+" KB";
+  return (b/1048576).toFixed(1)+" MB";
+}
+function countFileRefs(id){
+  var n=0;
+  for(var i=0;i<pages.length;i++) if(pages[i].content.indexOf("file:"+id)>=0) n++;
+  return n;
+}
+async function manageFiles(){
+  var files=await getAll("files");
+  hideModal();
+  el.backdrop.classList.remove("hidden");
+  el.modal.classList.remove("hidden");
+  var html='<div class="modal-box files-modal"><h3>Images &amp; Attachments</h3>';
+  if(!files.length){
+    html+='<p class="muted">No files stored yet. Attach images or files while editing a page.</p>';
+  }else{
+    html+='<div class="files-list">';
+    for(var i=0;i<files.length;i++){
+      var f=files[i];
+      var isImg=f.type&&f.type.indexOf("image/")===0;
+      var size=fmtSize(f.blob&&f.blob.size?f.blob.size:0);
+      var refs=countFileRefs(f.id);
+      html+='<div class="file-row" data-id="'+escapeHtml(f.id)+'">'
+        +(isImg?'<div class="file-thumb" data-src="file:'+escapeHtml(f.id)+'"></div>':'<div class="file-thumb">📄</div>')
+        +'<div class="file-info"><input class="file-name" value="'+escapeHtml(f.name)+'">'
+        +'<div class="file-meta">'+escapeHtml(f.type||"file")+' · '+escapeHtml(size)+' · '+(refs?refs+" page"+(refs>1?"s":""):"unused")+'</div></div>'
+        +'<div class="file-actions"><button class="file-rename" title="Rename">Rename</button><button class="file-delete" title="Delete">Delete</button></div>'
+        +'</div>';
+    }
+    html+='</div>';
+  }
+  html+='<div class="modal-actions"><button id="filesClose">Close</button></div></div>';
+  el.modal.innerHTML=html;
+  el.modal.querySelectorAll(".file-thumb[data-src]").forEach(function(th){
+    getFileURL(th.getAttribute("data-src").slice(5)).then(function(url){ th.style.backgroundImage='url("'+url+'")'; });
+  });
+  $("filesClose").addEventListener("click",hideModal);
+  el.modal.querySelectorAll(".file-rename").forEach(function(btn){
+    btn.addEventListener("click",async function(){
+      var row=btn.closest(".file-row");
+      var id=row.getAttribute("data-id");
+      var input=row.querySelector(".file-name");
+      var name=input.value.trim();
+      if(!name){ alert("Name cannot be empty."); return; }
+      var f=await getOne("files",id);
+      if(!f) return;
+      f.name=name;
+      await put("files",f);
+      if(fileCache.has(id)) fileCache.get(id).name=name;
+      btn.textContent="Saved";
+      setTimeout(function(){ btn.textContent="Rename"; },1200);
+      refreshView();
+    });
+  });
+  el.modal.querySelectorAll(".file-delete").forEach(function(btn){
+    btn.addEventListener("click",async function(){
+      var row=btn.closest(".file-row");
+      var id=row.getAttribute("data-id");
+      var f=await getOne("files",id);
+      if(!f) return;
+      var refs=countFileRefs(id);
+      if(!confirm('Delete "'+f.name+'"?'+(refs?' It is referenced by '+refs+' page'+(refs>1?'s':"")+' and will appear broken.':"")+' This cannot be undone.')) return;
+      await del("files",id);
+      if(fileCache.has(id)){ try{ URL.revokeObjectURL(fileCache.get(id).url); }catch(e){} fileCache.delete(id); }
+      row.remove();
+      refreshView();
+    });
+  });
+}
+function refreshView(){
+  var p=currentId?getPage(currentId):null;
+  if(p) renderView(p);
+}
+
 /* ============================= rendering ============================= */
 var el={};
 function $(id){ return document.getElementById(id); }
@@ -429,6 +554,7 @@ function cacheEls(){
   el.searchInput=$("searchInput"); el.searchResults=$("searchResults");
   el.themeBtn=$("themeBtn"); el.menuBtn=$("menuBtn"); el.editBtn=$("editBtn"); el.deleteBtn=$("deleteBtn");
   el.exportBtn=$("exportBtn"); el.importBtn=$("importBtn");
+  el.toolsBtn=$("toolsBtn"); el.toolsMenu=$("toolsMenu");
   el.newPageBtn=$("newPageBtn"); el.newCatBtn=$("newCatBtn");
   el.backdrop=$("modal-backdrop"); el.modal=$("modal");
   el.attachInput=$("attachInput"); el.importInput=$("importInput");
@@ -973,6 +1099,15 @@ function bindEvents(){
   el.menuBtn.addEventListener("click",function(){ el.sidebar.classList.toggle("open"); });
   el.themeBtn.addEventListener("click",toggleTheme);
   el.wikiTitle.addEventListener("click",startWikiRename);
+  el.toolsBtn.addEventListener("click",function(e){ e.stopPropagation(); toggleToolsMenu(); });
+  el.toolsMenu.addEventListener("click",function(e){
+    var b=e.target.closest("[data-tool]");
+    if(!b) return;
+    hideToolsMenu();
+    if(b.dataset.tool==="manageFiles") manageFiles();
+    else if(modalActions[b.dataset.tool]) modalActions[b.dataset.tool]();
+  });
+  document.addEventListener("click",function(e){ if(!e.target.closest(".tools-wrap")) hideToolsMenu(); });
   el.editBtn.addEventListener("click",function(){ if(currentId) location.hash="#/page/"+encodeURIComponent(currentId)+"/edit"; });
   el.deleteBtn.addEventListener("click",deleteCurrentPage);
   el.exportBtn.addEventListener("click",function(){ showModal("Export",[
