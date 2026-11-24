@@ -451,6 +451,7 @@ async function fixFileRefs(container){
 /* ============================= tools menu ============================= */
 function toolsMenuItems(){
   return [
+    {label:"🗂️ Manage categories",tool:"manageCategories"},
     {label:"🖼️ Manage images & attachments",tool:"manageFiles"},
     {label:"⬇️ Export entire wiki (JSON backup)",tool:"exportWiki"},
     {label:"⬆️ Import wiki JSON — merge",tool:"importJsonMerge"},
@@ -547,6 +548,70 @@ async function manageFiles(){
 function refreshView(){
   var p=currentId?getPage(currentId):null;
   if(p) renderView(p);
+}
+
+/* ============================= category manager ============================= */
+function distinctCategories(){
+  var set={}, arr=[];
+  for(var i=0;i<pages.length;i++){
+    var c=pages[i].category||"";
+    if(!Object.prototype.hasOwnProperty.call(set,c)){ set[c]=true; arr.push(c); }
+  }
+  arr.sort();
+  return arr;
+}
+function categoryPageCount(raw){
+  var n=0;
+  for(var i=0;i<pages.length;i++) if((pages[i].category||"")===raw) n++;
+  return n;
+}
+async function renameCategory(oldRaw,newRaw){
+  for(var i=0;i<pages.length;i++){
+    if((pages[i].category||"")!==oldRaw) continue;
+    pages[i].category=newRaw;
+    await put("pages",pages[i]);
+  }
+  await refresh();
+  refreshView();
+}
+function manageCategories(){
+  var cats=distinctCategories();
+  hideModal();
+  el.backdrop.classList.remove("hidden");
+  el.modal.classList.remove("hidden");
+  var html='<div class="modal-box files-modal"><h3>Manage Categories</h3>';
+  if(!cats.length){
+    html+='<p class="muted">No pages yet, so there are no categories.</p>';
+  }else{
+    html+='<div class="files-list">';
+    for(var i=0;i<cats.length;i++){
+      var raw=cats[i];
+      var display=raw||"Uncategorized";
+      var count=categoryPageCount(raw);
+      html+='<div class="file-row" data-cat="'+escapeHtml(raw)+'">'
+        +'<div class="file-info"><input class="file-name" value="'+escapeHtml(display)+'">'
+        +'<div class="file-meta">'+count+' page'+(count>1?"s":"")+'</div></div>'
+        +'<div class="file-actions"><button class="cat-rename" title="Rename">Rename</button></div>'
+        +'</div>';
+    }
+    html+='</div>';
+  }
+  html+='<div class="modal-actions"><button id="catsClose">Close</button></div></div>';
+  el.modal.innerHTML=html;
+  $("catsClose").addEventListener("click",hideModal);
+  el.modal.querySelectorAll(".cat-rename").forEach(function(btn){
+    btn.addEventListener("click",async function(){
+      var row=btn.closest(".file-row");
+      var oldRaw=row.getAttribute("data-cat");
+      var input=row.querySelector(".file-name");
+      var name=input.value.trim();
+      if(!name){ alert("Name cannot be empty."); return; }
+      if(name===oldRaw){ return; }
+      if(name==="Uncategorized") name="";
+      await renameCategory(oldRaw,name);
+      hideModal();
+    });
+  });
 }
 
 /* ============================= rendering ============================= */
@@ -670,7 +735,7 @@ async function renderView(page){
 
 function editorHTML(){
   return '<div class="editor">'
-    +'<div class="ed-row"><input id="edTitle" class="ed-title" placeholder="Page title"><input id="edCategory" class="ed-cat" placeholder="Category (e.g. Manual)"></div>'
+    +'<div class="ed-row"><input id="edTitle" class="ed-title" placeholder="Page title"><input id="edCategory" class="ed-cat" list="categoryList" placeholder="Category (e.g. Manual)"><datalist id="categoryList"></datalist></div>'
     +'<div class="ed-row2"><input id="edTags" class="ed-tags" placeholder="tags, comma, separated"><div class="ed-toolbar">'
     +'<button id="edBold" title="Bold"><b>B</b></button>'
     +'<button id="edItalic" title="Italic"><i>I</i></button>'
@@ -694,6 +759,12 @@ function renderEditor(id,prefillTitle,prefillCategory){
   var t=$("edTitle"),c=$("edCategory"),tg=$("edTags"),area=$("edArea"),prev=$("edPreview"),panes=$("edPanes");
   t.value=page?page.title:(prefillTitle||"");
   c.value=page?page.category:(prefillCategory||"");
+  var dl=$("categoryList");
+  if(dl){
+    var cats=distinctCategories(), opt="";
+    for(var ci=0;ci<cats.length;ci++) if(cats[ci]) opt+='<option value="'+escapeHtml(cats[ci])+'"></option>';
+    dl.innerHTML=opt;
+  }
   tg.value=(page&&page.tags)?page.tags.join(", "):"";
   area.value=page?page.content:"";
   var hidePreview=false;
@@ -1108,6 +1179,7 @@ function bindEvents(){
     if(!b) return;
     hideToolsMenu();
     if(b.dataset.tool==="manageFiles") manageFiles();
+    else if(b.dataset.tool==="manageCategories") manageCategories();
     else if(modalActions[b.dataset.tool]) modalActions[b.dataset.tool]();
   });
   document.addEventListener("click",function(e){ if(!e.target.closest(".tools-wrap")) hideToolsMenu(); });
