@@ -245,7 +245,10 @@ function b64ToBlob(b64,type){
 }
 
 /* ============================= IndexedDB ============================= */
-var DB_NAME="syswiki", DB_VERSION=1, db=null;
+var DB_NAME=(function(){
+  var q=new URLSearchParams(location.search).get("db");
+  return q?"syswiki-"+slugify(q):"syswiki";
+})(), DB_VERSION=1, db=null;
 function openDB(){
   return new Promise(function(resolve,reject){
     var req=indexedDB.open(DB_NAME,DB_VERSION);
@@ -1026,11 +1029,11 @@ function toggleTheme(){
 /* ============================= wiki name ============================= */
 function wikiName(){
   var n=null;
-  try{ n=localStorage.getItem("syswiki.name"); }catch(e){}
+  try{ n=localStorage.getItem(DB_NAME+".name"); }catch(e){}
   return (n&&n.trim())?n.trim():"SysWiki";
 }
 function setWikiName(n){
-  try{ localStorage.setItem("syswiki.name",n); }catch(e){}
+  try{ localStorage.setItem(DB_NAME+".name",n); }catch(e){}
 }
 function renderWikiTitle(){
   el.wikiTitle.textContent=wikiName();
